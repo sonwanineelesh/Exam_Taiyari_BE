@@ -1,0 +1,10 @@
+{
+  "scripts": {
+    "build": "mvn -B clean package",
+    "start": "neon-env run -- java -jar target/examprep-backend-0.0.1-SNAPSHOT.jar"
+  },
+  "dependencies": {
+    "@neon/config": "^1.14.13",
+    "@neon/env": "^2.1.16"
+  }
+}
