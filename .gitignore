@@ -1,4 +1,5 @@
 .neon
+.agents/
 node_modules/
 .env
 .env.local

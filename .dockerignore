@@ -1,0 +1,9 @@
+.git
+.github
+.agents
+.vscode
+node_modules
+target
+.env
+.env.*
+.neon
