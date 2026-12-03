@@ -106,4 +106,36 @@ class SarkariResultPageParserTest {
             "Official Website", "https://sssc.uk.gov.in/", "OFFICIAL"
         ));
     }
+
+    @Test
+    void identifiesCheckOfficialNotificationPdfFromItsTableRow() {
+        String html = """
+            <main class="site-main">
+              <h1>UPSC CDS-I Recruitment 2027</h1>
+              <table>
+                <tr>
+                  <td>Check Official Notification</td>
+                  <td><a href="http://sarkariresult.com.cm/wp-content/uploads/notice.pdf">Click Here</a></td>
+                </tr>
+              </table>
+              <a href="https://upsc.gov.in/">UPSC Official Website</a>
+            </main>
+            """;
+
+        SarkariResultPageParser.ScrapedPage page = parser.parsePage(Jsoup.parse(html));
+
+        assertThat(page.links()).containsExactly(
+            new SarkariResultPageParser.OutboundLink(
+                "Check Official Notification",
+                "http://sarkariresult.com.cm/wp-content/uploads/notice.pdf",
+                "NOTIFICATION"
+            ),
+            new SarkariResultPageParser.OutboundLink(
+                "UPSC Official Website",
+                "https://upsc.gov.in/",
+                "OFFICIAL"
+            )
+        );
+        assertThat(page.facts()).isEmpty();
+    }
 }

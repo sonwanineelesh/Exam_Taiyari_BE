@@ -83,6 +83,9 @@ final class SarkariResultPageParser {
                         .filter(value -> !value.isEmpty())
                         .toList();
                     if (cells.size() >= 2) {
+                        if (row.text().toLowerCase(Locale.ROOT).contains("check official notification")) {
+                            continue;
+                        }
                         facts.add(new Fact(sectionTitle, cells.get(0), String.join(" | ", cells.subList(1, cells.size())), factOrder++));
                     }
                 }
@@ -132,24 +135,44 @@ final class SarkariResultPageParser {
             return null;
         }
         String host = uri.getHost();
-        if (!"https".equalsIgnoreCase(uri.getScheme())
-            || host == null
+        boolean notification = isNotificationAnchor(anchor);
+        if (host == null) {
+            return null;
+        }
+
+        if (notification) {
+            if (!("http".equalsIgnoreCase(uri.getScheme()) || "https".equalsIgnoreCase(uri.getScheme()))
+                || !isSarkariResultHost(host)
+                || !uri.getPath().toLowerCase(Locale.ROOT).endsWith(".pdf")) {
+                return null;
+            }
+        } else if (!"https".equalsIgnoreCase(uri.getScheme())
             || isSarkariResultHost(host)
             || IGNORED_LINK_HOSTS.contains(host.toLowerCase(Locale.ROOT))) {
             return null;
         }
 
-        String label = anchor.text().strip();
+        String label = notification ? "Check Official Notification" : anchor.text().strip();
         if (label.isEmpty()) {
             label = uri.getPath();
         }
 
         String searchText = (label + " " + url).toLowerCase(Locale.ROOT);
-        String type = searchText.contains("apply") ? "APPLY"
+        String type = notification ? "NOTIFICATION"
+            : searchText.contains("apply") ? "APPLY"
             : searchText.contains("notification") ? "NOTIFICATION"
             : searchText.contains("official") ? "OFFICIAL"
             : "OTHER";
         return new OutboundLink(label, url, type);
+    }
+
+    private boolean isNotificationAnchor(Element anchor) {
+        if (anchor.text().toLowerCase(Locale.ROOT).contains("check official notification")) {
+            return true;
+        }
+        Element row = anchor.closest("tr");
+        return row != null && row.select("th,td").stream()
+            .anyMatch(cell -> cell.text().toLowerCase(Locale.ROOT).contains("check official notification"));
     }
 
     private Instant readMetaDate(Document document, String property) {
