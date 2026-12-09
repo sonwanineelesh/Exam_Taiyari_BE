@@ -65,6 +65,46 @@ class OfficialNotificationParserTest {
             .hasMessage("Could not read the official notification PDF");
     }
 
+    @Test
+    void extractsSyllabusBySubjectAndStopsAtTheNextAppendix() throws Exception {
+        byte[] pdf = createPdf(
+            "SYLLABUS",
+            "",
+            "ENGLISH (Code No. 11)",
+            "",
+            "The paper tests English comprehension.",
+            "",
+            "ELEMENTARY MATHEMATICS (Code No. 13)",
+            "",
+            "ARITHMETIC",
+            "",
+            "Number systems, HCF and LCM.",
+            "",
+            "PART B",
+            "Interview information must not be included as syllabus.",
+            "",
+            "APPENDIX-II",
+            "Other appendix text must not be included."
+        );
+
+        List<SarkariResultPageParser.Fact> facts = parser.parse(pdf);
+
+        assertThat(facts).containsExactly(
+            new SarkariResultPageParser.Fact(
+                "Syllabus - ENGLISH (Code No. 11)",
+                "Syllabus detail",
+                "The paper tests English comprehension.",
+                0
+            ),
+            new SarkariResultPageParser.Fact(
+                "Syllabus - ELEMENTARY MATHEMATICS (Code No. 13)",
+                "ARITHMETIC",
+                "Number systems, HCF and LCM.",
+                1
+            )
+        );
+    }
+
     private byte[] createPdf(String... lines) throws Exception {
         try (PDDocument document = new PDDocument(); ByteArrayOutputStream output = new ByteArrayOutputStream()) {
             PDPage page = new PDPage();

@@ -35,9 +35,9 @@ public class NeonAuthConfiguration {
             .cors(cors -> cors.configurationSource(corsConfigurationSource))
             .authorizeHttpRequests(authorize -> {
                 if (authConfigured) {
-                    authorize.requestMatchers("/api/auth/me", "/api/ai/**").authenticated();
+                    authorize.requestMatchers("/api/auth/me").authenticated();
                 } else {
-                    authorize.requestMatchers("/api/auth/me", "/api/ai/**").denyAll();
+                    authorize.requestMatchers("/api/auth/me").denyAll();
                 }
                 authorize.anyRequest().permitAll();
             });

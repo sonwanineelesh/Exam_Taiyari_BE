@@ -14,6 +14,24 @@ public class ScrapedPostQueryService {
                COALESCE(string_agg(c.category_name, ', ' ORDER BY c.category_name), '') AS categories
         FROM scraped_post p
         LEFT JOIN scraped_post_category c ON c.post_id = p.id
+        WHERE EXISTS (
+            SELECT 1
+            FROM scraped_post_category latest_job
+            WHERE latest_job.post_id = p.id
+              AND lower(btrim(latest_job.category_name)) = 'latest job'
+        )
+          AND EXISTS (
+            SELECT 1
+            FROM scraped_post_category sarkari_job
+            WHERE sarkari_job.post_id = p.id
+              AND lower(btrim(sarkari_job.category_name)) = 'sarkari job'
+        )
+          AND NOT EXISTS (
+            SELECT 1
+            FROM scraped_post_category admission
+            WHERE admission.post_id = p.id
+              AND lower(btrim(admission.category_name)) = 'admission'
+        )
         GROUP BY p.id
         ORDER BY p.published_at DESC NULLS LAST, p.scraped_at DESC
         LIMIT 60

@@ -6,6 +6,7 @@ import org.apache.pdfbox.text.PDFTextStripper;
 
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 import java.util.regex.Pattern;
@@ -16,6 +17,7 @@ final class OfficialNotificationParser {
     private static final int MAX_PAGES = 50;
     private static final int MAX_FACT_LENGTH = 2_000;
     private static final int MAX_FACTS = 150;
+    private static final int MAX_SYLLABUS_FACTS = 100;
     private static final Pattern RELEVANT_DETAIL = Pattern.compile(
         "\\b(important dates?|date of notification|date of examination|last date|date of commencement|vacanc\\w*|age limit|age relaxation|minimum age|maximum age|educational qualification|qualification|eligibility|pay scale|salary|application fee|examination fee|fee|scheme of examination|syllabus|selection process|number of posts|number of vacancies|physical standards?|height|nationality|reservation)\\b",
         Pattern.CASE_INSENSITIVE
@@ -35,28 +37,42 @@ final class OfficialNotificationParser {
         new DateFactPattern(EXAMINATION_DATE, "Date of examination")
     );
     private static final Pattern NUMBERED_HEADING = Pattern.compile("^\\d+(?:\\.\\d+)*\\.?\\s+.+$");
+    private static final Pattern CODE_SUBJECT_HEADING = Pattern.compile(
+        "^[A-Z][A-Z\\s&()\\-]*(?:\\(Code No\\.\\s*\\d+\\))$"
+    );
+    private static final Pattern SYLLABUS_END_HEADING = Pattern.compile(
+        "(?i)^(APPENDIX|ANNEX(?:URE)?|PART\\s+[A-Z]|INTELLIGENCE AND PERSONALITY TEST)\\b.*"
+    );
 
     List<Fact> parse(byte[] pdfBytes) {
         try (PDDocument document = Loader.loadPDF(pdfBytes)) {
             PDFTextStripper stripper = new PDFTextStripper();
             stripper.setSortByPosition(true);
             stripper.setEndPage(Math.min(document.getNumberOfPages(), MAX_PAGES));
-            return factsFromText(stripper.getText(document));
+            List<String> lines = Arrays.asList(stripper.getText(document).split("\\R", -1));
+            int syllabusStart = findSyllabusStart(lines);
+            int syllabusEnd = findSyllabusEnd(lines, syllabusStart);
+            List<Fact> facts = new ArrayList<>(factsFromText(lines, syllabusStart, syllabusEnd));
+            facts.addAll(syllabusFacts(lines, syllabusStart, syllabusEnd, facts.size()));
+            return List.copyOf(facts);
         } catch (IOException exception) {
             throw new IllegalArgumentException("Could not read the official notification PDF", exception);
         }
     }
 
-    private List<Fact> factsFromText(String text) {
+    private List<Fact> factsFromText(List<String> lines, int syllabusStart, int syllabusEnd) {
         List<Fact> facts = new ArrayList<>();
         String sectionTitle = "Official Notification";
         int order = 0;
 
-        for (String rawLine : text.split("\\R")) {
+        for (int lineNumber = 0; lineNumber < lines.size(); lineNumber++) {
+            if (lineNumber >= syllabusStart && lineNumber < syllabusEnd) {
+                continue;
+            }
             if (facts.size() >= MAX_FACTS) {
                 break;
             }
-            String line = rawLine.replaceAll("\\s+", " ").strip();
+            String line = normalize(lines.get(lineNumber));
             if (line.isEmpty()) {
                 continue;
             }
@@ -77,6 +93,97 @@ final class OfficialNotificationParser {
             }
         }
         return List.copyOf(facts);
+    }
+
+    private List<Fact> syllabusFacts(List<String> lines, int start, int end, int order) {
+        if (start < 0) {
+            return List.of();
+        }
+
+        List<Fact> facts = new ArrayList<>();
+        String subject = "Syllabus";
+        String topic = "Syllabus detail";
+        StringBuilder paragraph = new StringBuilder();
+
+        for (int lineNumber = start + 1; lineNumber < end; lineNumber++) {
+            String line = normalize(lines.get(lineNumber));
+            if (line.isEmpty()) {
+                order = addSyllabusFact(facts, paragraph, subject, topic, order);
+                continue;
+            }
+            if (isSubjectHeading(line)) {
+                order = addSyllabusFact(facts, paragraph, subject, topic, order);
+                subject = line;
+                topic = "Syllabus detail";
+            } else if (isSyllabusSubheading(line)) {
+                order = addSyllabusFact(facts, paragraph, subject, topic, order);
+                topic = line;
+            } else if (!line.matches("\\d{1,3}")) {
+                if (!paragraph.isEmpty()) {
+                    paragraph.append(' ');
+                }
+                paragraph.append(line);
+            }
+            if (facts.size() >= MAX_SYLLABUS_FACTS) {
+                break;
+            }
+        }
+        addSyllabusFact(facts, paragraph, subject, topic, order);
+        return List.copyOf(facts);
+    }
+
+    private int addSyllabusFact(
+        List<Fact> facts,
+        StringBuilder paragraph,
+        String subject,
+        String topic,
+        int order
+    ) {
+        String value = paragraph.toString().strip();
+        paragraph.setLength(0);
+        if (value.isEmpty() || facts.size() >= MAX_SYLLABUS_FACTS) {
+            return order;
+        }
+        facts.add(new Fact(
+            "Syllabus - " + subject,
+            topic,
+            value.length() > MAX_FACT_LENGTH ? value.substring(0, MAX_FACT_LENGTH) : value,
+            order
+        ));
+        return order + 1;
+    }
+
+    private int findSyllabusStart(List<String> lines) {
+        for (int lineNumber = lines.size() - 1; lineNumber >= 0; lineNumber--) {
+            if ("SYLLABUS".equalsIgnoreCase(normalize(lines.get(lineNumber)))) {
+                return lineNumber;
+            }
+        }
+        return -1;
+    }
+
+    private int findSyllabusEnd(List<String> lines, int start) {
+        if (start < 0) {
+            return -1;
+        }
+        for (int lineNumber = start + 1; lineNumber < lines.size(); lineNumber++) {
+            if (SYLLABUS_END_HEADING.matcher(normalize(lines.get(lineNumber))).matches()) {
+                return lineNumber;
+            }
+        }
+        return lines.size();
+    }
+
+    private String normalize(String line) {
+        return line.replaceAll("\\s+", " ").strip();
+    }
+
+    private boolean isSubjectHeading(String line) {
+        return CODE_SUBJECT_HEADING.matcher(line).matches();
+    }
+
+    private boolean isSyllabusSubheading(String line) {
+        return line.length() <= 60 && !line.matches("\\d{1,3}") && isUppercaseHeading(line);
     }
 
     private boolean hasExplicitValue(String line) {
